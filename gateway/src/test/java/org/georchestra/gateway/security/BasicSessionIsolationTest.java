@@ -97,7 +97,7 @@ class BasicSessionIsolationTest {
         session.getAttributes().put(VERIFIED, 0L);
         session.getAttributes().put(VERIFIED + ".identity", ":" + existing.getName());
         var tracked = spy(session);
-        Mono<Authentication> result = ReflectionTestUtils.invokeMethod(basic, "verify", exchange, tracked,
+        Mono<Authentication> result = ReflectionTestUtils.invokeMethod(basic.manager, "verify", exchange, tracked,
                 UsernamePasswordAuthenticationToken.unauthenticated(requested, "wrong"), existing);
         assertThatThrownBy(result::block).isInstanceOf(BadCredentialsException.class);
         if (invalidates) {
@@ -128,7 +128,7 @@ class BasicSessionIsolationTest {
     }
 
     private void verified(Authentication authentication) throws Exception {
-        var type = Class.forName(SessionAwareBasicAuthentication.class.getName() + "$Verified");
+        var type = Class.forName(BasicSessionAuthenticationManager.class.getName() + "$Verified");
         var constructor = type.getDeclaredConstructor(Authentication.class, long.class, String.class);
         constructor.setAccessible(true);
         exchange.getAttributes().put(VERIFIED + ".result",
