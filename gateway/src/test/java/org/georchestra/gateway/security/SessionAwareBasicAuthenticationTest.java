@@ -310,6 +310,52 @@ class SessionAwareBasicAuthenticationTest {
         assertThat(authenticated.getValue()).isNotEqualTo(anonymous.getValue());
     }
 
+    @Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.context.properties.EnableConfigurationProperties(
+            GeorchestraGatewaySecurityConfigProperties.class)
+    static class PropertiesConfig {
+    }
+
+    @Test
+    void basicOptionsRequireLdapAtStartup() {
+        for (String option : List.of("http-basic-session.enabled=true", "http-basic-user-agent-patterns[0]=QGIS")) {
+            try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+                org.springframework.test.context.support.TestPropertySourceUtils.addInlinedPropertiesToEnvironment(
+                        context, "georchestra.gateway.security." + option,
+                        "georchestra.gateway.security.ldap.default.enabled=false");
+                context.register(PropertiesConfig.class);
+                org.assertj.core.api.Assertions.assertThatThrownBy(context::refresh)
+                        .hasStackTraceContaining("require an enabled LDAP provider");
+            }
+        }
+    }
+
+    @Test
+    void noBasicOptionsAllowStartupWithoutLdap() {
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext(
+                PropertiesConfig.class)) {
+            assertThat(context.getBean(GeorchestraGatewaySecurityConfigProperties.class)
+                    .getHttpBasicSession().isEnabled()).isFalse();
+        }
+    }
+
+    @Test
+    void enabledLdapAllowsBasicWithFormLoginDisabled() {
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            String prefix = "georchestra.gateway.security.";
+            String ldap = prefix + "ldap.default.";
+            org.springframework.test.context.support.TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context,
+                    prefix + "http-basic-session.enabled=true", prefix + "disable-ldap-form-login=true",
+                    ldap + "enabled=true", ldap + "url=ldap://localhost", ldap + "base-dn=dc=example,dc=org",
+                    ldap + "users.rdn=ou=users", ldap + "users.search-filter=(uid={0})",
+                    ldap + "roles.rdn=ou=roles", ldap + "roles.search-filter=(member={0})");
+            context.register(PropertiesConfig.class);
+            context.refresh();
+            assertThat(context.getBean(GeorchestraGatewaySecurityConfigProperties.class)
+                    .getHttpBasicSession().isEnabled()).isTrue();
+        }
+    }
+
     private void age(String id) {
         sessions.retrieveSession(id).block().getAttributes().put(SessionAwareBasicAuthentication.VERIFIED_AT,
                 System.currentTimeMillis() - java.time.Duration.ofHours(1).toMillis());

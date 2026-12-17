@@ -286,6 +286,12 @@ public class GeorchestraGatewaySecurityConfigProperties implements Validator {
     public void validate(Object target, Errors errors) {
         GeorchestraGatewaySecurityConfigProperties config = (GeorchestraGatewaySecurityConfigProperties) target;
         Map<String, Server> ldapConfig = config.getLdap();
+        if ((config.getHttpBasicSession().isEnabled() || !config.getHttpBasicUserAgentPatterns().isEmpty())
+                && config.entries().map(Entry::getValue).noneMatch(server -> server.isEnabled()
+                        && !(server.isExtended() && server.isActiveDirectory()))) {
+            errors.reject("basic.ldap.required",
+                    "httpBasicSession.enabled and httpBasicUserAgentPatterns require an enabled LDAP provider");
+        }
         if (ldapConfig == null || ldapConfig.isEmpty()) {
             return;
         }
