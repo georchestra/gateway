@@ -167,10 +167,6 @@ public class GatewaySecurityConfiguration {
         http.formLogin(login -> login.authenticationFailureHandler(authenticationFailureHandler)
                 .requiresAuthenticationMatcher(ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST, LOGIN_PAGE))
                 .authenticationEntryPoint(redirectServerAuthenticationEntryPoint));
-        if (securityConfigProperties.getHttpBasicSession().isEnabled()) {
-            http.formLogin(login -> login.securityContextRepository(SessionAwareBasicAuthentication.formRepository()));
-        }
-
         if (securityConfigProperties.isDelayAfterLogin()) {
             RedirectServerAuthenticationSuccessHandler delaySuccessfulLoginRedirect = new RedirectServerAuthenticationSuccessHandler(
                     "/success");
@@ -183,10 +179,9 @@ public class GatewaySecurityConfiguration {
             customizer.customize(http);
         });
 
-        if (securityConfigProperties.getHttpBasicSession().isEnabled()) {
-            SessionAwareBasicAuthentication.configure(http, authenticationManager,
-                    securityConfigProperties.getHttpBasicSession().getReauthenticationInterval());
-        }
+        var sessions = securityConfigProperties.getHttpBasicSession();
+        SessionAwareBasicAuthentication.configure(http, authenticationManager,
+                sessions.isEnabled() ? sessions.getReauthenticationInterval() : null);
 
         if (!securityConfigProperties.getHttpBasicUserAgentPatterns().isEmpty()) {
             http.addFilterAfter(

@@ -18,8 +18,6 @@
  */
 package org.georchestra.gateway.security;
 
-import static org.georchestra.gateway.security.SessionAwareBasicAuthentication.*;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -28,11 +26,11 @@ import java.util.HexFormat;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.georchestra.gateway.security.BasicSessionSecurityContextRepository.Verified;
 import org.springframework.security.authentication.ReactiveAuthenticationManager;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.CredentialsContainer;
-import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebSession;
 
@@ -40,16 +38,17 @@ import reactor.core.publisher.Mono;
 
 /** Share concurrent LDAP renewals within a gateway instance. */
 final class BasicSessionAuthenticationManager implements ReactiveAuthenticationManager {
+    static final String ACCEPTED = BasicSessionAuthenticationManager.class.getName() + ".accepted";
     static final Object EXCHANGE_KEY = new Object();
-    private final SessionAwareBasicAuthentication sessions;
+    private final BasicSessionSecurityContextRepository repository;
     private final ReactiveAuthenticationManager delegate;
     private final Clock clock;
     private final ConcurrentHashMap<String, Mono<Verified>> inFlight = new ConcurrentHashMap<>();
     private final byte[] digestSalt = new byte[32];
 
     BasicSessionAuthenticationManager(ReactiveAuthenticationManager delegate,
-            SessionAwareBasicAuthentication sessions, Clock clock) {
-        this.sessions = sessions;
+            BasicSessionSecurityContextRepository repository, Clock clock) {
+        this.repository = repository;
         this.delegate = delegate;
         this.clock = clock;
         new SecureRandom().nextBytes(digestSalt);
@@ -59,27 +58,17 @@ final class BasicSessionAuthenticationManager implements ReactiveAuthenticationM
     public Mono<Authentication> authenticate(Authentication token) {
         return Mono.deferContextual(context -> {
             ServerWebExchange exchange = context.get(EXCHANGE_KEY);
-            return exchange.getSession()
-                    .flatMap(session -> ReactiveSecurityContextHolder.getContext()
-                            .flatMap(securityContext -> Mono.justOrEmpty(securityContext.getAuthentication()))
-                            .map(java.util.Optional::of).defaultIfEmpty(java.util.Optional.empty()).flatMap(current -> {
-                                Authentication existing = latest(session, current.orElse(null));
-                                String login = session.getAttribute(LOGIN_NAME);
-                                if (isBasic(existing) && token.getName().equals(login) && sessions.fresh(session, existing)) {
-                                    return Mono.just(existing);
-                                }
-                                return verify(exchange, session, token, existing);
-                            }));
+            return exchange.getSession().flatMap(session -> verify(exchange, session, token))
+                    .doOnNext(auth -> exchange.getAttributes().put(ACCEPTED, auth.isAuthenticated()));
         });
     }
 
-    Mono<Authentication> verify(ServerWebExchange exchange, WebSession session, Authentication token,
-            Authentication existing) {
-        // A failed request must only invalidate the Basic session whose login
-        // is being renewed. In particular, preserve form and OIDC sessions,
-        // and do not invalidate Alice's session when Bob supplies credentials.
-        boolean renewing = isBasic(existing) && !Boolean.TRUE.equals(session.getAttribute(FORM_SESSION))
-                && token.getName().equals(session.getAttribute(LOGIN_NAME)) && !sessions.fresh(session, existing);
+    Mono<Authentication> verify(ServerWebExchange exchange, WebSession session, Authentication token) {
+        Verified existing = repository.read(session);
+        boolean renewing = existing != null && token.getName().equals(existing.login());
+        if (renewing && repository.fresh(existing)) {
+            return Mono.just(existing.authentication());
+        }
         Mono<Verified> operation;
         if (renewing) {
             // Coalesce only concurrent renewals of this session AND these credentials.
@@ -90,7 +79,7 @@ final class BasicSessionAuthenticationManager implements ReactiveAuthenticationM
         } else {
             operation = performVerification(token);
         }
-        return operation.doOnNext(result -> exchange.getAttributes().put(FRESH_RESULT_AT, result))
+        return operation.doOnNext(result -> exchange.getAttributes().put(BasicSessionSecurityContextRepository.RESULT, result))
                 .map(Verified::authentication).onErrorResume(AuthenticationException.class,
                         error -> renewing ? session.invalidate().then(Mono.error(error)) : Mono.error(error));
     }
@@ -119,8 +108,5 @@ final class BasicSessionAuthenticationManager implements ReactiveAuthenticationM
         if (authentication instanceof CredentialsContainer credentials) {
             credentials.eraseCredentials();
         }
-    }
-
-    record Verified(Authentication authentication, long at, String login) {
     }
 }

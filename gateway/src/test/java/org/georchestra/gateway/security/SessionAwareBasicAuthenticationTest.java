@@ -126,8 +126,8 @@ class SessionAwareBasicAuthenticationTest {
         var cookie = login("alice");
         var session = sessions.retrieveSession(cookie.getValue()).block();
         assertThat(session).isNotNull();
-        SecurityContext context = session
-                .getAttribute(WebSessionServerSecurityContextRepository.DEFAULT_SPRING_SECURITY_CONTEXT_ATTR_NAME);
+        assertThat(session.getAttributes()).doesNotContainKey(BasicSessionSecurityContextRepository.STANDARD);
+        SecurityContext context = (SecurityContext) snapshot(session).get("context");
         assertThat(context).isNotNull();
         assertThat(context.getAuthentication().getCredentials()).isNull();
         assertThat(authentications.get()).isEqualTo(1);
@@ -250,8 +250,8 @@ class SessionAwareBasicAuthenticationTest {
     void extendedGeorchestraTokenIsReusedAfterRedisSerializerRoundTrip() {
         var cookie = login("extended");
         var session = sessions.retrieveSession(cookie.getValue()).block();
-        SecurityContext context = session
-                .getAttribute(WebSessionServerSecurityContextRepository.DEFAULT_SPRING_SECURITY_CONTEXT_ATTR_NAME);
+        assertThat(session.getAttributes()).doesNotContainKey(BasicSessionSecurityContextRepository.STANDARD);
+        SecurityContext context = (SecurityContext) snapshot(session).get("context");
         assertThat(context.getAuthentication()).isInstanceOf(
                 org.georchestra.gateway.security.ldap.extended.GeorchestraUserNamePasswordAuthenticationToken.class);
         var serializer = new org.georchestra.gateway.session.redis.RedisSessionConfiguration()
@@ -260,8 +260,7 @@ class SessionAwareBasicAuthenticationTest {
         assertThat(new String(encoded, java.nio.charset.StandardCharsets.UTF_8))
                 .doesNotContain("SENSITIVE_TEST_PASSWORD");
         var restored = (SecurityContext) serializer.deserialize(encoded);
-        session.getAttributes().put(WebSessionServerSecurityContextRepository.DEFAULT_SPRING_SECURITY_CONTEXT_ATTR_NAME,
-                restored);
+        snapshot(session).put("context", restored);
         assertThat(
                 ((org.georchestra.gateway.security.ldap.extended.GeorchestraUserNamePasswordAuthenticationToken) restored
                         .getAuthentication()).getConfigName()).isEqualTo("default");
@@ -308,6 +307,25 @@ class SessionAwareBasicAuthenticationTest {
                 .returnResult(String.class).getResponseCookies().getFirst("SESSION");
         assertThat(authenticated).isNotNull();
         assertThat(authenticated.getValue()).isNotEqualTo(anonymous.getValue());
+    }
+
+    private java.util.Map<String, Object> snapshot(org.springframework.web.server.WebSession session) {
+        return session.getAttribute(BasicSessionSecurityContextRepository.BASIC);
+    }
+
+    @Test
+    void expiredSessionRequiresSuccessfulAuthenticationEvenOnPublicRoutes() {
+        var cookie = login("alice");
+        age(cookie.getValue());
+        for (String path : List.of("/admin", "/whoami")) {
+            for (String header : List.of("Basic invalid", "Basic YWxpY2U=")) {
+                client.get().uri(path).header(HttpHeaders.AUTHORIZATION, header).cookie("SESSION", cookie.getValue())
+                        .exchange().expectStatus().isUnauthorized().expectHeader().exists(HttpHeaders.WWW_AUTHENTICATE);
+            }
+        }
+        assertThat(authentications.get()).isEqualTo(1);
+        request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk();
+        assertThat(authentications.get()).isEqualTo(2);
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -357,7 +375,7 @@ class SessionAwareBasicAuthenticationTest {
     }
 
     private void age(String id) {
-        sessions.retrieveSession(id).block().getAttributes().put(SessionAwareBasicAuthentication.VERIFIED_AT,
+        snapshot(sessions.retrieveSession(id).block()).put("verifiedAt",
                 System.currentTimeMillis() - java.time.Duration.ofHours(1).toMillis());
     }
 
@@ -420,14 +438,14 @@ class SessionAwareBasicAuthenticationTest {
     void reuseDoesNotSlideVerificationDeadline() {
         var cookie = login("alice");
         var session = sessions.retrieveSession(cookie.getValue()).block();
-        Object timestamp = session.getAttribute(SessionAwareBasicAuthentication.VERIFIED_AT);
+        Object timestamp = snapshot(session).get("verifiedAt");
         request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk();
-        assertThat((Object) session.getAttribute(SessionAwareBasicAuthentication.VERIFIED_AT)).isEqualTo(timestamp);
+        assertThat((Object) snapshot(session).get("verifiedAt")).isEqualTo(timestamp);
         age(cookie.getValue());
         request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk().expectCookie()
                 .doesNotExist("SESSION");
         assertThat(authentications.get()).isEqualTo(2);
-        assertThat((Long) session.getAttribute(SessionAwareBasicAuthentication.VERIFIED_AT))
+        assertThat((Long) snapshot(session).get("verifiedAt"))
                 .isGreaterThan((Long) timestamp - 1000);
     }
 
@@ -518,8 +536,7 @@ class SessionAwareBasicAuthenticationTest {
     @Test
     void oldUnmarkedBasicSessionRequiresImmediateVerification() {
         var cookie = login("alice");
-        sessions.retrieveSession(cookie.getValue()).block().getAttributes()
-                .remove(SessionAwareBasicAuthentication.VERIFIED_AT);
+        snapshot(sessions.retrieveSession(cookie.getValue()).block()).remove("verifiedAt");
         request(null, null, cookie.getValue()).exchange().expectStatus().isUnauthorized();
         request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk();
         assertThat(authentications.get()).isEqualTo(2);
@@ -547,8 +564,7 @@ class SessionAwareBasicAuthenticationTest {
     @Test
     void futureTimestampDoesNotExtendTrust() {
         var cookie = login("alice");
-        sessions.retrieveSession(cookie.getValue()).block().getAttributes()
-                .put(SessionAwareBasicAuthentication.VERIFIED_AT, System.currentTimeMillis() + 3600000L);
+        snapshot(sessions.retrieveSession(cookie.getValue()).block()).put("verifiedAt", System.currentTimeMillis() + 3600000L);
         request(null, null, cookie.getValue()).exchange().expectStatus().isUnauthorized();
         request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk();
         assertThat(authentications.get()).isEqualTo(2);
@@ -733,7 +749,7 @@ class SessionAwareBasicAuthenticationTest {
                     request -> org.springframework.security.core.context.ReactiveSecurityContextHolder.getContext()
                             .flatMap(context -> ServerResponse.ok().bodyValue(
                                     context.getAuthentication().getAuthorities().iterator().next().getAuthority())))
-                    .GET("/form-session", request -> SessionAwareBasicAuthentication.formRepository()
+                    .GET("/form-session", request -> new WebSessionServerSecurityContextRepository()
                             .save(request.exchange(), new org.springframework.security.core.context.SecurityContextImpl(
                                     UsernamePasswordAuthenticationToken.authenticated("alice", null, List.of())))
                             .then(ServerResponse.ok().bodyValue("form")))
