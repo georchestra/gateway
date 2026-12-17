@@ -133,6 +133,11 @@ Session reuse is disabled by default. The reauthentication interval defaults to
 `1h` and must be positive, for example `30m` or `2h`. It is measured from the last
 successful authentication and is not extended by subsequent requests.
 
+During this interval a valid Basic session takes precedence over the password
+sent for the same login. Even a changed password is not checked until renewal.
+A different login is verified independently for that request and cannot
+replace an existing Basic, form or OIDC identity.
+
 On the first request after this interval:
 
 - Basic credentials are verified again, and the session's roles are refreshed.
@@ -140,11 +145,26 @@ On the first request after this interval:
   The client must resend its credentials.
 - Failed reauthentication invalidates the session.
 
-Account and permission changes are therefore enforced at reauthentication.
+An expired identity is never used for authorization. Missing or unreadable
+credentials trigger a challenge even on a public route. Account and
+permission changes are enforced at reauthentication.
 Normal session expiration and logout still apply.
 
 Session reuse operates independently of User-Agent matching and requires an
-enabled LDAP Basic authentication provider.
+enabled LDAP Basic authentication provider. The gateway rejects either option
+at startup if no compatible LDAP source is enabled.
+
+Basic sessions use a dedicated session attribute. When reuse is disabled,
+the gateway ignores and removes that attribute on access. Spring's standard
+session context remains available for browser logins. Use the same settings
+and synchronized clocks on all replicas with a shared Redis session store.
+Concurrent renewals are coalesced per instance only.
+
+When upgrading from a pre-release build that saved Basic authentication in
+the standard context, drain old replicas first. The gateway discards marked
+legacy Basic contexts on access. If the previous format is unknown or lacks
+markers, start with an isolated session store and require sign-in again.
+Do not roll back to an older build with an unsanitized legacy store.
 
 ## OAuth2/OpenID Connect Authentication
 
