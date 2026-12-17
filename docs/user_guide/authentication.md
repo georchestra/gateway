@@ -86,6 +86,86 @@ When using the standard geOrchestra LDAP schema (`georchestra/ldap` image), this
 - Protected users and roles
 - Additional user attributes specific to geOrchestra
 
+## HTTP Basic challenges by User-Agent
+
+Some clients send their Basic credentials only after receiving a `401 Unauthorized`
+response. When a backend accepts anonymous requests, these clients may never
+authenticate. Configure the gateway to challenge selected clients before forwarding
+their requests:
+
+```yaml
+georchestra:
+  gateway:
+    security:
+      httpBasicUserAgentPatterns:
+        - '(?i).*GeoWebCache.*'
+        - '(?i).*QGIS.*'
+```
+
+Patterns are Java regular expressions matched against the entire User-Agent header.
+Adapt them to the headers sent by your clients. The default empty list disables
+this feature.
+
+Matching anonymous clients receive a Basic challenge, including when accessing
+public resources. Authenticated requests remain subject to the usual access rules;
+User-Agent matching does not grant access. An LDAP Basic authentication provider
+must be enabled.
+
+### Session reuse and periodic reauthentication
+
+Enable session reuse to avoid verifying Basic credentials against LDAP on every
+request:
+
+```yaml
+georchestra:
+  gateway:
+    security:
+      httpBasicSession:
+        enabled: true
+        reauthenticationInterval: 1h
+```
+
+Successful authentication is stored in the existing session store, without
+credentials. Clients must return the session cookie to reuse it; otherwise, each
+request requires authentication.
+
+Session reuse is disabled by default. The reauthentication interval defaults to
+`1h` and must be positive, for example `30m` or `2h`. It is measured from the last
+successful authentication and is not extended by subsequent requests.
+
+During this interval a valid Basic session takes precedence over the password
+sent for the same login. Even a changed password is not checked until renewal.
+A different login is verified independently for that request and cannot
+replace an existing Basic, form or OIDC identity.
+
+On the first request after this interval:
+
+- Basic credentials are verified again, and the session's roles are refreshed.
+- A request containing only the session cookie receives a `401 Basic` challenge.
+  The client must resend its credentials.
+- Failed reauthentication invalidates the session.
+
+An expired identity is never used for authorization. Missing or unreadable
+credentials trigger a challenge even on a public route. Account and
+permission changes are enforced at reauthentication.
+Normal session expiration and logout still apply.
+
+Session reuse operates independently of User-Agent matching and requires an
+enabled LDAP Basic authentication provider. The gateway rejects either option
+at startup if no compatible LDAP source is enabled.
+
+Basic sessions use a dedicated session attribute. When reuse is disabled,
+the gateway ignores and removes that attribute on access. Spring's standard
+session context remains available for browser logins. Use the same settings
+and synchronized clocks on all replicas with a shared Redis session store.
+Concurrent renewals are coalesced per instance only.
+
+When upgrading from a pre-release build that saved Basic authentication in
+the standard context, drain old replicas first. The gateway discards marked
+legacy Basic contexts on access. If the previous format is unknown or lacks
+markers, start with an isolated session store and require sign-in again.
+Do not roll back to an older build with an unsanitized legacy store.
+
 ## OAuth2/OpenID Connect Authentication
 
 geOrchestra Gateway supports OAuth2 and OpenID Connect authentication in addition to LDAP authentication.

@@ -1,0 +1,113 @@
+/*
+ * Copyright (C) 2026 by the geOrchestra PSC
+ *
+ * This file is part of geOrchestra.
+ *
+ * geOrchestra is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * geOrchestra is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along with
+ * geOrchestra. If not, see <http://www.gnu.org/licenses/>.
+ */
+package org.georchestra.gateway.security;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.util.HexFormat;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.georchestra.gateway.security.BasicSessionSecurityContextRepository.Verified;
+import org.springframework.security.authentication.ReactiveAuthenticationManager;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.CredentialsContainer;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebSession;
+
+import reactor.core.publisher.Mono;
+
+/** Share concurrent LDAP renewals within a gateway instance. */
+final class BasicSessionAuthenticationManager implements ReactiveAuthenticationManager {
+    static final String ACCEPTED = BasicSessionAuthenticationManager.class.getName() + ".accepted";
+    static final Object EXCHANGE_KEY = new Object();
+    private final BasicSessionSecurityContextRepository repository;
+    private final ReactiveAuthenticationManager delegate;
+    private final Clock clock;
+    private final ConcurrentHashMap<String, Mono<Verified>> inFlight = new ConcurrentHashMap<>();
+    private final byte[] digestSalt = new byte[32];
+
+    BasicSessionAuthenticationManager(ReactiveAuthenticationManager delegate,
+            BasicSessionSecurityContextRepository repository, Clock clock) {
+        this.repository = repository;
+        this.delegate = delegate;
+        this.clock = clock;
+        new SecureRandom().nextBytes(digestSalt);
+    }
+
+    @Override
+    public Mono<Authentication> authenticate(Authentication token) {
+        return Mono.deferContextual(context -> {
+            ServerWebExchange exchange = context.get(EXCHANGE_KEY);
+            return exchange.getSession().flatMap(session -> verify(exchange, session, token))
+                    .doOnNext(auth -> exchange.getAttributes().put(ACCEPTED, auth.isAuthenticated()));
+        });
+    }
+
+    Mono<Authentication> verify(ServerWebExchange exchange, WebSession session, Authentication token) {
+        Verified existing = repository.read(session);
+        boolean renewing = existing != null && token.getName().equals(existing.login());
+        if (renewing && repository.fresh(existing)) {
+            return Mono.just(existing.authentication());
+        }
+        Mono<Verified> operation;
+        if (renewing) {
+            // Coalesce only concurrent renewals of this session AND these credentials.
+            // The salted digest is never logged. Entries disappear when verification ends.
+            String key = session.getId() + ":" + credentialDigest(token);
+            operation = inFlight.computeIfAbsent(key,
+                    ignored -> performVerification(token).doFinally(signal -> inFlight.remove(key)).cache());
+        } else {
+            operation = performVerification(token);
+        }
+        return operation
+                .doOnNext(result -> exchange.getAttributes().put(BasicSessionSecurityContextRepository.RESULT, result))
+                .map(Verified::authentication).onErrorResume(AuthenticationException.class,
+                        error -> renewing ? session.invalidate().then(Mono.error(error)) : Mono.error(error));
+    }
+
+    private Mono<Verified> performVerification(Authentication token) {
+        return Mono.defer(() -> delegate.authenticate(token)).map(authentication -> {
+            erase(authentication);
+            return new Verified(authentication, clock.instant().toEpochMilli(), token.getName());
+        });
+    }
+
+    private String credentialDigest(Authentication token) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(digestSalt);
+            digest.update(token.getName().getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+            digest.update(Objects.toString(token.getCredentials(), "").getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static void erase(Authentication authentication) {
+        if (authentication instanceof CredentialsContainer credentials) {
+            credentials.eraseCredentials();
+        }
+    }
+}
