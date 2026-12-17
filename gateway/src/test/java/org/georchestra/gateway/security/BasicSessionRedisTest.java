@@ -75,28 +75,31 @@ class BasicSessionRedisTest {
 
         @Bean
         RouterFunction<ServerResponse> routes() {
-            return RouterFunctions.route().GET("/role", request -> request.principal()
-                    .cast(org.springframework.security.core.Authentication.class)
-                    .map(auth -> auth.getAuthorities().iterator().next().getAuthority())
-                    .defaultIfEmpty("anonymous").flatMap(role -> ServerResponse.ok().bodyValue(role))).build();
+            return RouterFunctions.route()
+                    .GET("/role",
+                            request -> request.principal().cast(org.springframework.security.core.Authentication.class)
+                                    .map(auth -> auth.getAuthorities().iterator().next().getAuthority())
+                                    .defaultIfEmpty("anonymous").flatMap(role -> ServerResponse.ok().bodyValue(role)))
+                    .build();
         }
     }
 
     private AnnotationConfigApplicationContext node(Duration interval) {
         var context = new AnnotationConfigApplicationContext();
-        TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context, "test.interval=" + (interval == null ? "" : interval),
-                "spring.session.redis.host=127.0.0.1", "spring.session.redis.password=",
+        TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context,
+                "test.interval=" + (interval == null ? "" : interval), "spring.session.redis.host=127.0.0.1",
+                "spring.session.redis.password=",
                 "spring.session.redis.port=" + System.getenv("GATEWAY_TEST_REDIS_PORT"));
         context.register(RedisSessionConfiguration.class, Node.class);
-        context.getBeanFactory().setConversionService(
-                new org.springframework.boot.convert.ApplicationConversionService());
+        context.getBeanFactory()
+                .setConversionService(new org.springframework.boot.convert.ApplicationConversionService());
         context.refresh();
         return context;
     }
 
     private String login(WebTestClient client) {
-        return client.get().uri("/role").headers(h -> h.setBasicAuth("alice", "test")).exchange().expectStatus()
-                .isOk().expectBody(String.class).isEqualTo("ROLE_ADMIN").returnResult().getResponseCookies()
+        return client.get().uri("/role").headers(h -> h.setBasicAuth("alice", "test")).exchange().expectStatus().isOk()
+                .expectBody(String.class).isEqualTo("ROLE_ADMIN").returnResult().getResponseCookies()
                 .getFirst("SESSION").getValue();
     }
 
@@ -112,13 +115,13 @@ class BasicSessionRedisTest {
             var second = WebTestClient.bindToApplicationContext(b).build();
             var disabled = WebTestClient.bindToApplicationContext(off).build();
             String id = login(first);
-            second.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk()
-                    .expectBody(String.class).isEqualTo("ROLE_ADMIN");
+            second.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk().expectBody(String.class)
+                    .isEqualTo("ROLE_ADMIN");
             assertThat(b.getBean(Node.class).checks.get()).isZero();
-            disabled.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk()
-                    .expectBody(String.class).isEqualTo("anonymous");
-            first.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk()
-                    .expectBody(String.class).isEqualTo("anonymous");
+            disabled.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk().expectBody(String.class)
+                    .isEqualTo("anonymous");
+            first.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk().expectBody(String.class)
+                    .isEqualTo("anonymous");
         }
     }
 
@@ -129,11 +132,11 @@ class BasicSessionRedisTest {
             var second = WebTestClient.bindToApplicationContext(b).build();
             String id = login(first);
             b.getBean(Node.class).disabled = true;
-            second.get().uri("/role").cookie("SESSION", id).headers(h -> h.setBasicAuth("alice", "test"))
-                    .exchange().expectStatus().isUnauthorized();
+            second.get().uri("/role").cookie("SESSION", id).headers(h -> h.setBasicAuth("alice", "test")).exchange()
+                    .expectStatus().isUnauthorized();
             assertThat(b.getBean(Node.class).checks.get()).isEqualTo(1);
-            first.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk()
-                    .expectBody(String.class).isEqualTo("anonymous");
+            first.get().uri("/role").cookie("SESSION", id).exchange().expectStatus().isOk().expectBody(String.class)
+                    .isEqualTo("anonymous");
         }
     }
 

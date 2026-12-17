@@ -28,8 +28,8 @@ class BasicSessionIsolationTest {
     private static final String BASIC = BasicSessionSecurityContextRepository.BASIC;
     private final MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/wms"));
     private final WebSession session = exchange.getSession().block();
-    private final BasicSessionSecurityContextRepository repository =
-            new BasicSessionSecurityContextRepository(Duration.ofHours(1), Clock.systemUTC());
+    private final BasicSessionSecurityContextRepository repository = new BasicSessionSecurityContextRepository(
+            Duration.ofHours(1), Clock.systemUTC());
     private final BasicSessionAuthenticationManager basic = new BasicSessionAuthenticationManager(
             token -> Mono.error(new BadCredentialsException("rejected")), repository, Clock.systemUTC());
 

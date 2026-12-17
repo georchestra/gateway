@@ -79,7 +79,8 @@ final class BasicSessionAuthenticationManager implements ReactiveAuthenticationM
         } else {
             operation = performVerification(token);
         }
-        return operation.doOnNext(result -> exchange.getAttributes().put(BasicSessionSecurityContextRepository.RESULT, result))
+        return operation
+                .doOnNext(result -> exchange.getAttributes().put(BasicSessionSecurityContextRepository.RESULT, result))
                 .map(Verified::authentication).onErrorResume(AuthenticationException.class,
                         error -> renewing ? session.invalidate().then(Mono.error(error)) : Mono.error(error));
     }

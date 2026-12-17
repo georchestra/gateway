@@ -33,7 +33,9 @@ import org.springframework.security.web.server.authentication.HttpBasicServerAut
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
-/** Install the Basic session filters around Spring Security's HTTP Basic filter. */
+/**
+ * Install the Basic session filters around Spring Security's HTTP Basic filter.
+ */
 final class SessionAwareBasicAuthentication {
     private static final String REQUIRED = SessionAwareBasicAuthentication.class.getName() + ".required";
 
@@ -53,7 +55,8 @@ final class SessionAwareBasicAuthentication {
         var repository = new BasicSessionSecurityContextRepository(interval, clock);
         var authenticationManager = new BasicSessionAuthenticationManager(manager, repository, clock);
         var entryPoint = new HttpBasicServerAuthenticationEntryPoint();
-        http.httpBasic(basic -> basic.authenticationManager(authenticationManager).securityContextRepository(repository));
+        http.httpBasic(
+                basic -> basic.authenticationManager(authenticationManager).securityContextRepository(repository));
         http.addFilterBefore((exchange, chain) -> exchange.getSession().flatMap(session -> {
             if (HttpMethod.GET.equals(exchange.getRequest().getMethod())
                     && "/logout".equals(exchange.getRequest().getPath().pathWithinApplication().value())) {
@@ -76,7 +79,8 @@ final class SessionAwareBasicAuthentication {
         }).contextWrite(context -> context.put(BasicSessionAuthenticationManager.EXCHANGE_KEY, exchange)),
                 SecurityWebFiltersOrder.HTTP_BASIC);
 
-        // A converter may return empty. Require a positive result even on public routes.
+        // A converter may return empty. Require a positive result even on public
+        // routes.
         http.addFilterAfter((exchange, chain) -> {
             if (Boolean.TRUE.equals(exchange.getAttribute(REQUIRED))
                     && !Boolean.TRUE.equals(exchange.getAttribute(BasicSessionAuthenticationManager.ACCEPTED))) {

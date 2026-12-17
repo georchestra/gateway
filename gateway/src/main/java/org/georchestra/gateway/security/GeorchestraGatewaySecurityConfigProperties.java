@@ -102,7 +102,9 @@ public class GeorchestraGatewaySecurityConfigProperties implements Validator {
         }
     }
 
-    /** Fail explicitly rather than silently ignoring the former configuration key. */
+    /**
+     * Fail explicitly rather than silently ignoring the former configuration key.
+     */
     @Deprecated
     public void setHttpBasicSessionEnabled(boolean enabled) {
         throw new IllegalArgumentException("Replace httpBasicSessionEnabled with httpBasicSession.enabled");
@@ -287,8 +289,8 @@ public class GeorchestraGatewaySecurityConfigProperties implements Validator {
         GeorchestraGatewaySecurityConfigProperties config = (GeorchestraGatewaySecurityConfigProperties) target;
         Map<String, Server> ldapConfig = config.getLdap();
         if ((config.getHttpBasicSession().isEnabled() || !config.getHttpBasicUserAgentPatterns().isEmpty())
-                && config.entries().map(Entry::getValue).noneMatch(server -> server.isEnabled()
-                        && !(server.isExtended() && server.isActiveDirectory()))) {
+                && config.entries().map(Entry::getValue).noneMatch(
+                        server -> server.isEnabled() && !(server.isExtended() && server.isActiveDirectory()))) {
             errors.reject("basic.ldap.required",
                     "httpBasicSession.enabled and httpBasicUserAgentPatterns require an enabled LDAP provider");
         }

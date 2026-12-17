@@ -36,7 +36,10 @@ import org.springframework.web.server.WebSession;
 
 import reactor.core.publisher.Mono;
 
-/** Store the context and its verification metadata together as one session attribute. */
+/**
+ * Store the context and its verification metadata together as one session
+ * attribute.
+ */
 final class BasicSessionSecurityContextRepository implements ServerSecurityContextRepository {
     static final String BASIC = "GEORCHESTRA_BASIC_SECURITY_CONTEXT";
     static final String STANDARD = WebSessionServerSecurityContextRepository.DEFAULT_SPRING_SECURITY_CONTEXT_ATTR_NAME;
@@ -54,7 +57,8 @@ final class BasicSessionSecurityContextRepository implements ServerSecurityConte
         this.clock = clock;
     }
 
-    // Before Spring loads its standard context, discard only positively identified PR 311 sessions.
+    // Before Spring loads its standard context, discard only positively identified
+    // PR 311 sessions.
     static void clean(WebSession session, boolean enabled) {
         var attributes = session.getAttributes();
         if (attributes.containsKey(LEGACY) || attributes.containsKey(LEGACY + ".login")

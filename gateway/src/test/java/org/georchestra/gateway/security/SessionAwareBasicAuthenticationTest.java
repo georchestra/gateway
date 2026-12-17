@@ -329,8 +329,7 @@ class SessionAwareBasicAuthenticationTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @org.springframework.boot.context.properties.EnableConfigurationProperties(
-            GeorchestraGatewaySecurityConfigProperties.class)
+    @org.springframework.boot.context.properties.EnableConfigurationProperties(GeorchestraGatewaySecurityConfigProperties.class)
     static class PropertiesConfig {
     }
 
@@ -352,8 +351,9 @@ class SessionAwareBasicAuthenticationTest {
     void noBasicOptionsAllowStartupWithoutLdap() {
         try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext(
                 PropertiesConfig.class)) {
-            assertThat(context.getBean(GeorchestraGatewaySecurityConfigProperties.class)
-                    .getHttpBasicSession().isEnabled()).isFalse();
+            assertThat(
+                    context.getBean(GeorchestraGatewaySecurityConfigProperties.class).getHttpBasicSession().isEnabled())
+                            .isFalse();
         }
     }
 
@@ -365,12 +365,13 @@ class SessionAwareBasicAuthenticationTest {
             org.springframework.test.context.support.TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context,
                     prefix + "http-basic-session.enabled=true", prefix + "disable-ldap-form-login=true",
                     ldap + "enabled=true", ldap + "url=ldap://localhost", ldap + "base-dn=dc=example,dc=org",
-                    ldap + "users.rdn=ou=users", ldap + "users.search-filter=(uid={0})",
-                    ldap + "roles.rdn=ou=roles", ldap + "roles.search-filter=(member={0})");
+                    ldap + "users.rdn=ou=users", ldap + "users.search-filter=(uid={0})", ldap + "roles.rdn=ou=roles",
+                    ldap + "roles.search-filter=(member={0})");
             context.register(PropertiesConfig.class);
             context.refresh();
-            assertThat(context.getBean(GeorchestraGatewaySecurityConfigProperties.class)
-                    .getHttpBasicSession().isEnabled()).isTrue();
+            assertThat(
+                    context.getBean(GeorchestraGatewaySecurityConfigProperties.class).getHttpBasicSession().isEnabled())
+                            .isTrue();
         }
     }
 
@@ -445,8 +446,7 @@ class SessionAwareBasicAuthenticationTest {
         request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk().expectCookie()
                 .doesNotExist("SESSION");
         assertThat(authentications.get()).isEqualTo(2);
-        assertThat((Long) snapshot(session).get("verifiedAt"))
-                .isGreaterThan((Long) timestamp - 1000);
+        assertThat((Long) snapshot(session).get("verifiedAt")).isGreaterThan((Long) timestamp - 1000);
     }
 
     @Test
@@ -564,7 +564,8 @@ class SessionAwareBasicAuthenticationTest {
     @Test
     void futureTimestampDoesNotExtendTrust() {
         var cookie = login("alice");
-        snapshot(sessions.retrieveSession(cookie.getValue()).block()).put("verifiedAt", System.currentTimeMillis() + 3600000L);
+        snapshot(sessions.retrieveSession(cookie.getValue()).block()).put("verifiedAt",
+                System.currentTimeMillis() + 3600000L);
         request(null, null, cookie.getValue()).exchange().expectStatus().isUnauthorized();
         request("alice", "password", cookie.getValue()).exchange().expectStatus().isOk();
         assertThat(authentications.get()).isEqualTo(2);
